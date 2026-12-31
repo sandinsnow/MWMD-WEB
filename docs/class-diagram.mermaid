@@ -1,0 +1,258 @@
+classDiagram
+    class Theme {
+        +h1: string
+        +h2: string
+        +h3: string
+        +h4: string
+        +h5: string
+        +h6: string
+        +p: string
+        +strong: string
+        +em: string
+        +del: string
+        +code_inline: string
+        +pre: string
+        +code: string
+        +code_dark: boolean
+        +blockquote: string
+        +ul: string
+        +ol: string
+        +li: string
+        +a: string
+        +table: string
+        +th: string
+        +td: string
+        +td_alt: string
+        +hr: string
+        +placeholder: string
+        +placeholder_label: string
+        +placeholder_caption: string
+    }
+
+    class ThemeSpec {
+        +head: string
+        +quote: string
+        +table: string
+        +rule: string
+        +indent: boolean
+        +lh: string
+        +accent: string
+        +soft: string
+        +head_c: string
+        +link: string
+        +code_bg: string
+        +code_fg: string
+        +inline_bg: string
+        +inline_fg: string
+        +border: string
+        +ph_border: string
+        +ph_bg: string
+        +ph_fg: string
+        +sanitized() ThemeSpec
+        +toTheme() Theme
+    }
+
+    class ThemeParams {
+        +font_family: string
+        +font_size: number
+        +align: string
+    }
+
+    class ThemeMeta {
+        +id: string
+        +name_zh: string
+        +name_en: string
+        +category: "color"|"publish"
+    }
+
+    class CustomTheme {
+        +id: string
+        +name_zh: string
+        +name_en: string
+        +spec: ThemeSpec
+    }
+
+    class MdEvent {
+        <<union>>
+        +type: MdEventType
+        +text?: string
+        +tag?: MdTag
+        +level?: number
+        +destUrl?: string
+        +checked?: boolean
+        +start?: number
+    }
+
+    class MarkdownParser {
+        +parse(md: string) MdEvent[]
+        -parseBlocks(lines: string[]) MdEvent[]
+        -parseInline(text: string) MdEvent[]
+        -collectFootnoteDefs(lines: string[]) Map~string,string[]~
+    }
+
+    class ThemeBuilder {
+        +presetSpec(id: string) ThemeSpec
+        +themeSpecFromPreset(id: string) ThemeSpec
+        +availableThemes() ThemeMeta[]
+        +headings(head, accent, headC, soft, border) string[]
+        +quoteStyle(quote, accent, soft, border, r) string
+        +tableStyle(table, accent, soft, headC, border) string[]
+        +ruleStyle(rule, border) string
+        +build(spec: ThemeSpec) Theme
+        +applyParams(theme: Theme, params: ThemeParams) Theme
+        +isDarkHex(hex: string) boolean
+        +isHex6(v: string) boolean
+    }
+
+    class CodeHighlighter {
+        +highlightCode(code: string, lang: string, dark: boolean) string
+        -tokenizeLine(line: string, grammar: Grammar) Token[]
+        -palette(dark: boolean) Record~string,string~
+    }
+
+    class RenderService {
+        +renderMarkdown(md: string, theme: string|ThemeSpec, params: ThemeParams) string
+        +serialize(events: MdEvent[], theme: Theme) string
+        +escapeHtml(s: string) string
+        +escapeAttr(s: string) string
+        +safeHref(url: string) string|null
+        +standaloneDocument(contentHtml: string, title: string) string
+    }
+
+    class WxDarkMapper {
+        +toWxDark(fragmentHtml: string) string
+        -mapForeground(c: string) string
+        -mapBackground(c: string) string
+    }
+
+    class Config {
+        +locale: "zh-CN"|"en-US"
+        +theme: string
+        +editor_theme: "light"|"dark"|"system"
+        +ui_font_family: string
+        +ui_font_size: number
+        +wx_dark: boolean
+        +params: ThemeParams
+        +custom_themes: CustomTheme[]
+        +open_doc_ids: string[]
+        +active_doc_id: string|null
+    }
+
+    class DocState {
+        +id: string
+        +name: string
+        +md: string
+        +savedMd: string
+        +encoding: "utf8"
+        +dirty: boolean
+        +handleKey?: string
+        +mtime?: number
+    }
+
+    class DocNode {
+        +name: string
+        +path: string
+        +is_dir: boolean
+        +is_image: boolean
+        +children?: DocNode[]
+    }
+
+    class FileAccess {
+        <<interface>>
+        +openDirectory() Promise~FsRoot|null~
+        +openFile() Promise~DocState|null~
+        +readDoc(id: string) Promise~DocState~
+        +writeDoc(id: string, md: string) Promise~void~
+        +createDoc(dir: string, name: string) Promise~DocState~
+        +deleteEntry(id: string) Promise~void~
+        +listTree() Promise~DocNode[]~
+        +readImage(id: string) Promise~string|null~
+    }
+
+    class FsAccessAdapter {
+        -dirHandles: Map~string,FileSystemDirectoryHandle~
+        -fileHandles: Map~string,FileSystemFileHandle~
+        +openDirectory() Promise~FsRoot|null~
+        +openFile() Promise~DocState|null~
+        +writeDoc(id: string, md: string) Promise~void~
+        +listTree() Promise~DocNode[]~
+        +importDroppedEntry(entry: FileSystemEntry) Promise~DocState[]~
+    }
+
+    class FallbackFileAccess {
+        -files: Map~string,File~
+        +openFile() Promise~DocState|null~
+        +openDirectory() Promise~FsRoot|null~
+        +listTree() Promise~DocNode[]~
+        +downloadMd(id: string, md: string) void
+    }
+
+    class DraftStore {
+        -key: string
+        +loadAll() DocState[]
+        +save(doc: DocState) void
+        +remove(id: string) void
+        +loadConfig() Config
+        +saveConfig(cfg: Config) void
+    }
+
+    class ClipboardAdapter {
+        <<interface>>
+        +copyRichText(html: string, plain: string) Promise~boolean~
+    }
+
+    class BrowserClipboard {
+        +copyRichText(html: string, plain: string) Promise~boolean~
+        -writeClipboardItem(html: string, plain: string) Promise~void~
+        -writeViaCopyEvent(html: string, plain: string) boolean
+    }
+
+    class ExportService {
+        +downloadHtml(contentHtml: string, title: string) void
+        +downloadMd(md: string, title: string) void
+        +printDocument(contentHtml: string, title: string) void
+    }
+
+    class AppController {
+        +config: Config
+        +docs: DocState[]
+        +activeDocId: string|null
+        +md: string
+        +previewHtml: string
+        +activeSpec: ThemeSpec|null
+        +renderDebounced() void
+        +copyForWeChat() Promise~void~
+        +exportHtml() void
+        +saveActive() Promise~void~
+        +openFolder() Promise~void~
+    }
+
+    RenderService --> ThemeBuilder : uses
+    RenderService --> MarkdownParser : consumes MdEvent[]
+    RenderService --> CodeHighlighter : uses
+    ThemeBuilder --> Theme : produces
+    ThemeBuilder --> ThemeSpec : consumes
+    ThemeSpec --> Theme : toTheme()
+    ThemeParams --> ThemeBuilder : applyParams()
+    Theme --> RenderService : style strings
+    MarkdownParser --> MdEvent : emits
+    CustomTheme --> ThemeSpec : contains
+    Config --> ThemeParams : contains
+    Config --> CustomTheme : contains
+    Config --> DocState : active doc
+
+    AppController --> RenderService : single render source
+    AppController --> WxDarkMapper : preview only
+    AppController --> Config : persist
+    AppController --> FileAccess : via adapter
+    AppController --> ClipboardAdapter : copy
+    AppController --> ExportService : export
+    AppController --> DraftStore : autosave
+    FileAccess <|.. FsAccessAdapter : implements
+    FileAccess <|.. FallbackFileAccess : implements
+    ClipboardAdapter <|.. BrowserClipboard : implements
+    FsAccessAdapter --> DocNode : produces
+    FsAccessAdapter --> DocState : produces
+    FallbackFileAccess --> DocState : produces
+    DraftStore --> DocState : persists
+    DraftStore --> Config : persists

@@ -1,0 +1,108 @@
+sequenceDiagram
+    autonumber
+    actor U as 用户
+    participant App as AppController
+    participant Ed as Editor (CodeMirror 6)
+    participant FA as FileAccess / DraftStore
+    participant RS as RenderService
+    participant WB as ThemeBuilder
+    participant MP as MarkdownParser
+    participant HL as CodeHighlighter
+    participant WX as WxDarkMapper
+    participant CB as BrowserClipboard
+    participant EX as ExportService
+
+    Note over App,FA: 阶段一：启动与配置恢复
+    U->>App: 打开页面
+    App->>FA: DraftStore.loadConfig() + loadAll()
+    FA-->>App: Config / 草稿 DocState[]
+    App->>WB: availableThemes()
+    WB-->>App: 17 套 ThemeMeta
+    App->>App: resolvedTheme = editor_theme 或 matchMedia
+    App->>App: wxDark = (resolvedTheme === "dark")
+    App->>RS: renderMarkdown(md, activeTheme, params)
+    RS->>WB: resolveTheme(activeTheme, params)
+    WB-->>RS: Theme
+    RS->>MP: parse(md)
+    MP-->>RS: MdEvent[]
+    RS->>HL: highlightCode(code, lang, theme.code_dark)
+    HL-->>RS: 内联 color span HTML
+    RS-->>App: 全内联样式 HTML (H)
+    App->>WX: toWxDark(H) (仅当 wxDark=true)
+    WX-->>App: H_dark (仅预览副本)
+    App-->>U: 渲染预览
+
+    Note over U,App: 阶段二：编辑 → 实时预览（防抖 150ms）
+    U->>Ed: 输入 / 快捷键 Ctrl+B / I / S / Shift+C
+    Ed-->>App: onChange(md)
+    App->>FA: 更新 pendingSave（800ms 防抖写 localStorage）
+    App->>App: 150ms debounce + renderSeq++
+    App->>RS: renderMarkdown(md, activeTheme, params)
+    RS-->>App: H_new
+    App->>WX: toWxDark(H_new) (仅展示)
+    App-->>U: 更新预览 DOM
+
+    Note over U,App: 阶段三：编辑器 ⇄ 预览联动滚动（主面板模型）
+    U->>Ed: wheel / pointerdown / keydown
+    Ed->>App: master = "ed", scroll 比例
+    App->>App: preview.scrollTop = ratio × previewDen
+    U->>App: 在预览区 wheel
+    App->>App: master = "pv", scroll 比例
+    App->>Ed: editor.scrollDOM.scrollTop = ratio × editorDen
+
+    Note over U,CB: 阶段四：一键复制到公众号（严格不经过 wxDark）
+    U->>App: 点击「复制到公众号」或 Ctrl+Shift+C
+    App->>RS: renderMarkdown(md, activeTheme, params)
+    RS-->>App: H_copy (与预览同源、字节一致)
+    App->>CB: copyRichText(H_copy, plainText)
+    alt navigator.clipboard.write 可用
+        CB->>CB: ClipboardItem{"text/html", "text/plain"}
+    else 降级
+        CB->>CB: 临时 contenteditable + oncopy.setData
+    end
+    CB-->>App: true / false
+    App-->>U: 成功 toast（含占位提示）/ 失败提示与导出建议
+
+    Note over U,EX: 阶段五：导出单文件 HTML / 打印 PDF
+    U->>App: 文件 ▸ 导出单文件 HTML
+    App->>RS: renderMarkdown(md, activeTheme, params)
+    RS-->>App: H_export
+    App->>RS: standaloneDocument(H_export, title)
+    RS-->>App: 完整 HTML 文档 D
+    App->>EX: downloadHtml(D, title)
+    EX-->>U: 浏览器下载 .html
+    U->>App: 文件 ▸ 打印 / 导出 PDF (P1)
+    App->>EX: printDocument(D, title)
+    EX-->>U: window.print() 兜底
+
+    Note over U,FA: 阶段六：打开本地文件夹 / 文件与保存
+    U->>App: 文件 ▸ 打开文件夹（或拖入 .md）
+    App->>FA: FsAccessAdapter.openDirectory()
+    alt 支持 File System Access API
+        FA-->>App: 目录句柄 + DocNode[]
+    else 降级
+        FA-->>App: input[webkitdirectory] 文件列表
+    end
+    App->>FA: listTree()
+    FA-->>App: DocNode[]
+    U->>App: 点击文档节点
+    App->>FA: flushSave() then readDoc(id)
+    FA-->>App: DocState{id, name, md}
+    App->>Ed: 重建/替换编辑器内容
+    U->>App: Ctrl+S / 菜单「保存」
+    App->>FA: 有句柄则 writeDoc(id, md)，否则 downloadMd(md, title)
+    FA-->>App: 完成
+    App-->>U: 「已保存」toast
+
+    Note over U,RS: 阶段七：主题编辑器草稿实时预览
+    U->>App: 视图 ▸ 主题编辑器
+    App->>WB: themeSpecFromPreset(currentThemeId)
+    WB-->>App: ThemeSpec 草稿
+    U->>App: 修改版式/调色板/行距
+    App->>App: activeSpec = draft.spec
+    App->>RS: renderMarkdown(md, draft.spec, params)
+    RS->>WB: sanitized().toTheme() + applyParams()
+    RS-->>App: H_draft
+    App-->>U: 主预览实时反映（不经过 wxDark 影响输出）
+    U->>App: 保存为自定义主题
+    App->>FA: DraftStore.saveConfig(custom_themes + theme="custom:<id>")
