@@ -43,11 +43,8 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
-
-      - name: Setup Pages
-        uses: actions/configure-pages@v5
 
       - name: Install dependencies
         run: npm ci
@@ -79,6 +76,11 @@ jobs:
               refs/tags/*) TAG="${GITHUB_REF_NAME_FULL#refs/tags/}" ;;
               *) TAG="v$(node -p "require('./package.json').version")" ;;
             esac
+          fi
+          # 手动传入的 tag 必须是已存在的附注标签，避免 action-gh-release 误建轻量标签。
+          if [ -n "$TAG_INPUT" ] && ! git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            echo "::error::Tag $TAG does not exist"
+            exit 1
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
@@ -132,6 +134,11 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
