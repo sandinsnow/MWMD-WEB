@@ -102,9 +102,16 @@ jobs:
           sha256sum dist.zip > dist.zip.sha256
 
           # 沿用 MWMD 约定：优先使用附注标签正文作为发布说明，回退为标签名。
+          # actions/checkout@v4 在标签推送时可能把本地 refs/tags/$TAG 解析为轻量标签
+          # （%(contents) 会退化为 commit message），因此显式从 origin 刷新附注标签对象。
           NOTES=""
-          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+          if [ "$(git cat-file -t "refs/tags/$TAG" 2>/dev/null || true)" = "tag" ]; then
             NOTES="$(git tag -l --format='%(contents)' "$TAG" 2>/dev/null || true)"
+          fi
+          if [ -z "$NOTES" ] && git fetch --no-tags --force origin "+refs/tags/$TAG:refs/tags/$TAG" >/dev/null 2>&1; then
+            if [ "$(git cat-file -t "refs/tags/$TAG" 2>/dev/null || true)" = "tag" ]; then
+              NOTES="$(git tag -l --format='%(contents)' "$TAG" 2>/dev/null || true)"
+            fi
           fi
           [ -z "$NOTES" ] && NOTES="MWMD-WEB $TAG"
           printf '%s\n' "$NOTES" > release-notes.md
